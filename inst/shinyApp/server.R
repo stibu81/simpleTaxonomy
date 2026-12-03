@@ -4,40 +4,53 @@ function(input, output, session) {
     input$reload,
     {
       logger::log_info("reading the file and preparing data ...")
-      read_taxonomy(taxonomy_file)
+      tryCatch(
+        read_taxonomy(taxonomy_file),
+        error = function(e) {
+          logger::log_info("reading the file failed with error: {e$message}")
+          simpleTaxonomy:::show_error(e)
+          NULL
+        }
+      )
     },
     ignoreNULL = FALSE
   )
 
   # determine the initial root taxon
   initial_root <- reactive({
-    initial_root <- get_taxon_names(taxonomy(), getOption("simpleTaxonomy_root"))
-    if (length(initial_root) != 1 || is.na(initial_root)) {
-      initial_root <- names(get_root_node(taxonomy()))
+    if (!is.null(taxonomy())) {
+      initial_root <- get_taxon_names(taxonomy(), getOption("simpleTaxonomy_root"))
+      if (length(initial_root) != 1 || is.na(initial_root)) {
+        initial_root <- names(get_root_node(taxonomy()))
+      }
+      logger::log_info("selected root: '{initial_root}'")
+      initial_root
     }
-    logger::log_info("selected root: '{initial_root}'")
-    initial_root
   })
 
   ranks <- reactive({
-    # only get the nodes here, which is much faster than as_tibble(taxonomy)
-    vertices <- as_tibble(igraph::vertex_attr(taxonomy()))
-    # create a vector of ranks that appear in the data. In order to have them
-    # sorted correctly, take them from available_ranks()
-    available_ranks() %>%
-      dplyr::filter(.data$de %in% vertices$rank) %>%
-      # don't list the first rank and ranks that have no defined level in the
-      # hierarchy (e.g., "ohne Rang")
-      dplyr::filter(.data$level > 1) %>%
-      dplyr::pull("de")
+    if (!is.null(taxonomy())) {
+      # only get the nodes here, which is much faster than as_tibble(taxonomy)
+      vertices <- as_tibble(igraph::vertex_attr(taxonomy()))
+      # create a vector of ranks that appear in the data. In order to have them
+      # sorted correctly, take them from available_ranks()
+      available_ranks() %>%
+        dplyr::filter(.data$de %in% vertices$rank) %>%
+        # don't list the first rank and ranks that have no defined level in the
+        # hierarchy (e.g., "ohne Rang")
+        dplyr::filter(.data$level > 1) %>%
+        dplyr::pull("de")
+    }
   })
 
   no_leaf_taxa <- reactive({
-    # we need the common and scientific names of taxa that are not leaves,
-    # i.e. that have children
-    attr(taxonomy(), "match_labs")[
-      !attr(taxonomy(), "match_labs") %in% names(get_leaf_nodes(taxonomy()))
-    ] %>% names()
+    if (!is.null(taxonomy())) {
+      # we need the common and scientific names of taxa that are not leaves,
+      # i.e. that have children
+      attr(taxonomy(), "match_labs")[
+        !attr(taxonomy(), "match_labs") %in% names(get_leaf_nodes(taxonomy()))
+      ] %>% names()
+    }
   })
 
   taxonomy_sg <- reactive({
@@ -161,21 +174,23 @@ function(input, output, session) {
   })
 
   output$wikipedia_link <- renderUI({
-    # if no root taxon is currently selected, fall back to the root of the
-    # unfiltered graph.
-    clicked_taxon <- if (is.null(taxonomy_sg())) {
-      names(get_root_node(taxonomy()))
-    # at the start, input$select_taxon is NULL. When the root is clicked,
-    # it is an empty list. => In both cases, show the link for the root taxon.
-    } else if (length(input$selected_taxon) == 0) {
-      names(get_root_node(taxonomy_sg()))
-    # if any other node is clicked, input$select_taxon is a list containing
-    # the labels of oll the nodes from the root to the clicked node.
-    # => take the last taxon in the list.
-    } else {
-      unlist(tail(input$selected_taxon, n = 1))
+    if (!is.null(taxonomy())) {
+      # if no root taxon is currently selected, fall back to the root of the
+      # unfiltered graph.
+      clicked_taxon <- if (is.null(taxonomy_sg())) {
+        names(get_root_node(taxonomy()))
+      # at the start, input$select_taxon is NULL. When the root is clicked,
+      # it is an empty list. => In both cases, show the link for the root taxon.
+      } else if (length(input$selected_taxon) == 0) {
+        names(get_root_node(taxonomy_sg()))
+      # if any other node is clicked, input$select_taxon is a list containing
+      # the labels of oll the nodes from the root to the clicked node.
+      # => take the last taxon in the list.
+      } else {
+        unlist(tail(input$selected_taxon, n = 1))
+      }
+      simpleTaxonomy:::create_wiki_button(taxonomy(), clicked_taxon)
     }
-    simpleTaxonomy:::create_wiki_button(taxonomy(), clicked_taxon)
   })
 
   # fill the selection of orders to group by according to the selection

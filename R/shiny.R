@@ -189,3 +189,17 @@ flex_row <- function(..., gap = 2) {
     ...
   )
 }
+
+
+show_error <- function(error) {
+  dialog <- shiny::modalDialog(
+    "Fehlermeldung:", shiny::br(),
+    error$message,
+    title = "Fehler beim Lesen der Datei",
+    footer = shiny::modalButton("OK") %>%
+        shiny::tagAppendAttributes(class = "btn btn-primary"),
+    easyClose = TRUE
+  )
+
+  shiny::showModal(dialog)
+}
